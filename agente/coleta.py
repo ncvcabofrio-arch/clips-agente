@@ -13,11 +13,40 @@ UA = {"User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit
 
 
 def item_id(url):
-    for pad in [r"item_id(?:%3A|:)(MLB\d{6,})", r"[?&]wid=(MLB\d{6,})", r"(MLB)-?(\d{6,})"]:
-        m = re.search(pad, url)
+    m = re.search(r"/p/(MLB\d{6,})", url)
+    if m and not re.search(r"item_id(?:%3A|:)MLB|[?&]wid=MLB", url):  # página de catálogo sem anúncio escolhido
+        return item_do_produto(m.group(1), "catalog_product_id")
+    for pad in [r"item_id(?:%3A|:)(MLB\d{6,})", r"[?&]wid=(MLB\d{6,})", r"(MLB)-?(\d{6,})(?!\d)"]:
+        m = re.search(pad, url.replace("MLBU", "_U_"))
         if m:
             return m.group(1) if len(m.groups()) == 1 else m.group(1) + m.group(2)
-    raise ValueError("link do ML sem o código MLB do anúncio")
+    m = re.search(r"MLBU-?(\d{6,})", url)
+    if m:  # página de produto (/up/MLBU...): acha o anúncio da loja com esse produto
+        return item_do_produto("MLBU" + m.group(1), "user_product_id")
+    raise ValueError("link do ML sem o código do anúncio (MLB ou MLBU)")
+
+
+def item_do_produto(up, campo):
+    """Anúncio de uma das nossas contas ligado ao produto (user product MLBU ou catálogo /p/MLB), o ativo primeiro."""
+    try:
+        rows = c.sb("GET", "contas", {"select": "seller_id,access_token,access_expira_em", "access_token": "not.is.null"}) or []
+    except Exception:
+        rows = []
+    agora = datetime.now(timezone.utc)
+    for r in rows:
+        try:
+            if datetime.fromisoformat(r["access_expira_em"].replace("Z", "+00:00")) <= agora:
+                continue
+            h = {"Authorization": "Bearer " + r["access_token"]}
+            j = requests.get(f"{ML}/users/{r['seller_id']}/items/search", params={campo: up}, headers=h, timeout=30).json()
+            ids = j.get("results") or []
+            if ids:
+                ativos = requests.get(f"{ML}/items", params={"ids": ",".join(ids[:20]), "attributes": "id,status"}, headers=h, timeout=30).json()
+                ok = [x["body"]["id"] for x in ativos if (x.get("body") or {}).get("status") == "active"]
+                return (ok or ids)[0]
+        except Exception:
+            continue
+    raise ValueError(f"o produto {up} não tem anúncio nas contas da loja: cole o link do anúncio da Ponto Musical")
 
 
 def tokens_ml(iid):
