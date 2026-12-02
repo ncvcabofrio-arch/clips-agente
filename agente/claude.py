@@ -24,7 +24,8 @@ def perguntar(vid, sistema, conteudo, max_tokens=8000, modelo=None, rotulo="clau
     if json_saida:
         corpo["tools"] = [{"name": "entregar", "description": "Entrega a resposta final no formato JSON pedido nas instruções.",
                            "input_schema": {"type": "object", "additionalProperties": True}}]
-        corpo["tool_choice"] = {"type": "tool", "name": "entregar"}
+        corpo["tool_choice"] = {"type": "auto"}
+        corpo["system"] = sistema + "\n\nEntregue a resposta SOMENTE chamando a ferramenta `entregar` com o objeto JSON completo."
     h = {"x-api-key": os.environ["ANTHROPIC_API_KEY"], "anthropic-version": "2023-06-01", "content-type": "application/json"}
     for tentativa in range(4):
         r = requests.post(API, json=corpo, headers=h, timeout=600)
@@ -42,9 +43,13 @@ def perguntar(vid, sistema, conteudo, max_tokens=8000, modelo=None, rotulo="clau
             c.somar_custo(vid, "claude", custo)
         if json_saida:
             obj = next((b.get("input") for b in d.get("content", []) if b.get("type") == "tool_use"), None)
-            if not isinstance(obj, dict) or not obj:
+            if isinstance(obj, dict) and obj:
+                return obj, custo
+            txt = "".join(b.get("text", "") for b in d.get("content", []) if b.get("type") == "text")
+            try:
+                return c.json_do_texto(txt), custo
+            except Exception:
                 raise RuntimeError(f"Claude não entregou o JSON (stop={d.get('stop_reason')})")
-            return obj, custo
         texto = "".join(b.get("text", "") for b in d.get("content", []) if b.get("type") == "text")
         return texto, custo
     raise RuntimeError("Claude indisponível depois de 4 tentativas")
