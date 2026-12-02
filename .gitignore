@@ -1,0 +1,5 @@
+__pycache__/
+remotion/node_modules/
+remotion/out/
+remotion/public/
+remotion/props_*.json

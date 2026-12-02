@@ -1,0 +1,141 @@
+"""Coleta do anúncio no Mercado Livre (API) e da página do fabricante, e download das fotos."""
+import html, io, re, time
+from datetime import datetime, timezone
+from pathlib import Path
+from urllib.parse import urljoin
+import requests
+from PIL import Image, ImageDraw, ImageFont
+import comum as c
+
+ML = "https://api.mercadolibre.com"
+UA = {"User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36",
+      "Accept-Language": "pt-BR,pt;q=0.9"}
+
+
+def item_id(url):
+    for pad in [r"item_id(?:%3A|:)(MLB\d{6,})", r"[?&]wid=(MLB\d{6,})", r"(MLB)-?(\d{6,})"]:
+        m = re.search(pad, url)
+        if m:
+            return m.group(1) if len(m.groups()) == 1 else m.group(1) + m.group(2)
+    raise ValueError("link do ML sem o código MLB do anúncio")
+
+
+def token_ml():
+    """Usa um access_token ainda válido guardado pelos robôs (não renova, para não girar o refresh)."""
+    try:
+        rows = c.sb("GET", "contas", {"select": "access_token,access_expira_em", "access_token": "not.is.null"})
+    except Exception:
+        return None
+    agora = datetime.now(timezone.utc)
+    for r in rows or []:
+        try:
+            if datetime.fromisoformat(r["access_expira_em"].replace("Z", "+00:00")) > agora:
+                return r["access_token"]
+        except Exception:
+            pass
+    return None
+
+
+def ml_get(caminho, tok, params=None):
+    h = {"Authorization": "Bearer " + tok} if tok else {}
+    for _ in range(3):
+        r = requests.get(ML + caminho, params=params, headers=h, timeout=30)
+        if r.status_code == 200:
+            return r.json()
+        if r.status_code in (401, 403) and h:
+            h = {}
+            continue
+        time.sleep(2)
+    return None
+
+
+def anuncio(url):
+    iid = item_id(url)
+    tok = token_ml()
+    it = ml_get(f"/items/{iid}", tok) or {}
+    desc = (ml_get(f"/items/{iid}/description", tok) or {}).get("plain_text", "")
+    perg = ml_get("/questions/search", tok, {"item": iid, "limit": 50, "sort_fields": "date_created", "sort_types": "DESC"}) or {}
+    rev = ml_get(f"/reviews/item/{iid}", tok, {"limit": 50}) or {}
+    attrs = [f"{a.get('name')}: {a.get('value_name')}" for a in it.get("attributes", []) if a.get("value_name")]
+    perguntas = [{"p": q.get("text", ""), "r": (q.get("answer") or {}).get("text", "")} for q in perg.get("questions", [])][:40]
+    aval = [{"nota": x.get("rate"), "texto": (x.get("content") or "")[:400]} for x in rev.get("reviews", [])][:50]
+    fotos = [f"https://http2.mlstatic.com/D_NQ_NP_2X_{p['id']}-F.webp" for p in it.get("pictures", []) if p.get("id")]
+    return {"id": iid, "titulo": it.get("title", ""), "atributos": attrs, "descricao": desc[:6000],
+            "perguntas": perguntas, "avaliacoes": aval,
+            "nota_media": (rev.get("rating_average") if rev else None), "total_avaliacoes": (rev.get("paging") or {}).get("total"),
+            "fotos": fotos, "permalink": it.get("permalink", url)}
+
+
+def fabricante(url):
+    if not url:
+        return {"texto": "", "fotos": []}
+    try:
+        r = requests.get(url, headers=UA, timeout=30)
+        h = r.text
+    except Exception:
+        return {"texto": "", "fotos": []}
+    corpo = re.sub(r"(?is)<(script|style|noscript|svg)[^>]*>.*?</\1>", " ", h)
+    texto = html.unescape(re.sub(r"\s+", " ", re.sub(r"(?s)<[^>]+>", " ", corpo))).strip()
+    urls = []
+    for pad in [r'<meta[^>]+property=["\']og:image["\'][^>]+content=["\']([^"\']+)', r'(?:data-zoom-image|data-large|data-src|data-original|href|src)=["\']([^"\']+\.(?:jpe?g|png|webp)[^"\']*)["\']']:
+        urls += re.findall(pad, h, re.I)
+    for ss in re.findall(r'srcset=["\']([^"\']+)["\']', h, re.I):
+        partes = [p.strip().split(" ")[0] for p in ss.split(",") if p.strip()]
+        if partes:
+            urls.append(partes[-1])
+    vistos, fotos = set(), []
+    for u in urls:
+        u = urljoin(url, html.unescape(u))
+        if re.search(r"logo|icon|sprite|banner|whats|pagamento|selo|flag|avatar|placeholder", u, re.I):
+            continue
+        if u not in vistos:
+            vistos.add(u)
+            fotos.append(u)
+    return {"texto": texto[:8000], "fotos": fotos[:40]}
+
+
+def baixar_fotos(urls, pasta: Path, prefixo, limite=14, minimo=600):
+    """Baixa e achata em fundo branco; descarta imagens pequenas (ícones, miniaturas)."""
+    pasta.mkdir(parents=True, exist_ok=True)
+    salvas = []
+    for u in urls:
+        if len(salvas) >= limite:
+            break
+        try:
+            r = requests.get(u, headers=UA, timeout=40)
+            if r.status_code != 200 or len(r.content) < 8000:
+                continue
+            im = Image.open(io.BytesIO(r.content))
+            if min(im.size) < minimo:
+                continue
+            if im.mode in ("RGBA", "LA", "P"):
+                im = im.convert("RGBA")
+                fundo = Image.new("RGBA", im.size, (255, 255, 255, 255))
+                fundo.alpha_composite(im)
+                im = fundo
+            f = pasta / f"{prefixo}{len(salvas) + 1:02d}.jpg"
+            im.convert("RGB").save(f, quality=94)
+            salvas.append({"arquivo": f.name, "origem": u, "w": im.size[0], "h": im.size[1]})
+        except Exception:
+            continue
+    return salvas
+
+
+def folha_numerada(pasta: Path, fotos, saida: Path, lado=330, cols=5):
+    """Monta uma folha com todas as fotos numeradas, para o agente escolher pelo número."""
+    linhas = (len(fotos) + cols - 1) // cols
+    F = Image.new("RGB", (cols * lado, linhas * (lado + 34)), "white")
+    d = ImageDraw.Draw(F)
+    try:
+        fonte = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", 26)
+    except Exception:
+        fonte = ImageFont.load_default()
+    for i, f in enumerate(fotos):
+        im = Image.open(pasta / f["arquivo"]).convert("RGB")
+        im.thumbnail((lado - 10, lado - 10))
+        x, y = (i % cols) * lado, (i // cols) * (lado + 34)
+        F.paste(im, (x + (lado - im.width) // 2, y + 34 + (lado - im.height) // 2))
+        d.rectangle([x + 4, y + 2, x + 70, y + 32], fill="#d9232b")
+        d.text((x + 10, y + 3), str(i + 1), fill="white", font=fonte)
+    F.save(saida, quality=88)
+    return saida

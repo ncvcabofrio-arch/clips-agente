@@ -1,0 +1,53 @@
+name: Agente de clips
+
+# Disparado pela seção Clips do QG (Edge Function "clips" -> repository_dispatch).
+#   analisar: lê o anúncio e escreve o roteiro (~2 min)
+#   produzir: estúdio, H3, narração, closes, auditoria e render vertical (~15 a 25 min)
+# Repositório público: o log não mostra chave, cliente nem pedido.
+on:
+  repository_dispatch:
+    types: [clips]
+  workflow_dispatch:
+    inputs:
+      acao: {description: "analisar | produzir | saldo | limpar", required: true, default: "saldo"}
+      video_id: {description: "id do vídeo (clips_videos)", required: false, default: ""}
+  schedule:
+    - cron: "17 9 * * *"   # todo dia: saldo e descarte de vídeos antigos
+
+concurrency:
+  group: clips-${{ github.event.client_payload.video_id || github.event.inputs.video_id || github.event_name }}
+  cancel-in-progress: false
+
+jobs:
+  agente:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      ACAO: ${{ github.event.client_payload.acao || github.event.inputs.acao || 'limpar' }}
+      VIDEO_ID: ${{ github.event.client_payload.video_id || github.event.inputs.video_id }}
+      SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+      SUPABASE_KEY: ${{ secrets.SUPABASE_KEY }}
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+      APIYI_API_KEY: ${{ secrets.APIYI_API_KEY }}
+      ELEVENLABS_API_KEY: ${{ secrets.ELEVENLABS_API_KEY }}
+      CLIPS_GITHUB_TOKEN: ${{ secrets.CLIPS_GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12", cache: pip, cache-dependency-path: agente/requirements.txt}
+      - run: pip install -q -r agente/requirements.txt
+      - name: ffmpeg e fontes
+        if: env.ACAO == 'produzir'
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg fonts-dejavu-core > /dev/null
+      - uses: actions/setup-node@v4
+        if: env.ACAO == 'produzir'
+        with: {node-version: "22", cache: npm, cache-dependency-path: remotion/package-lock.json}
+      - name: Remotion
+        if: env.ACAO == 'produzir'
+        working-directory: remotion
+        run: npm ci --no-audit --no-fund --loglevel=error && npx remotion browser ensure --log=error
+      - name: Agente
+        working-directory: agente
+        run: |
+          if [ "$ACAO" = "saldo" ] || [ "$ACAO" = "limpar" ]; then python3 pipeline.py saldo; python3 pipeline.py limpar;
+          else python3 pipeline.py "$ACAO" "$VIDEO_ID"; fi
