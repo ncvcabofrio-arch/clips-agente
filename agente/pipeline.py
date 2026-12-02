@@ -550,6 +550,12 @@ if __name__ == "__main__":
     acao = sys.argv[1]
     if acao == "saldo":
         checar_token()
+    if acao == "conferir":  # baixa o vídeo pronto para o Claude conferir os quadros antes de entregar
+        v = c.video(int(sys.argv[2])); d = Path("/tmp/conferir"); d.mkdir(parents=True, exist_ok=True)
+        for k in ("video_path", "capa_path", "folha_path"):
+            if v.get(k):
+                (d / Path(v[k]).name).write_bytes(c.baixar_storage(v[k]) or b"")
+        sys.exit(0)
     if acao in ("saldo", "limpar"):
         globals()[acao](); sys.exit(0)
     vid = int(sys.argv[2])

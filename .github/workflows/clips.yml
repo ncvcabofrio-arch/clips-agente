@@ -9,7 +9,7 @@ on:
     types: [clips]
   workflow_dispatch:
     inputs:
-      acao: {description: "analisar | produzir | saldo | limpar", required: true, default: "saldo"}
+      acao: {description: "analisar | produzir | saldo | limpar | conferir", required: true, default: "saldo"}
       video_id: {description: "id do vídeo (clips_videos)", required: false, default: ""}
   schedule:
     - cron: "17 9 * * *"   # todo dia: saldo e descarte de vídeos antigos
@@ -52,3 +52,7 @@ jobs:
         run: |
           if [ "$ACAO" = "saldo" ] || [ "$ACAO" = "limpar" ]; then python3 pipeline.py saldo; python3 pipeline.py limpar;
           else python3 pipeline.py "$ACAO" "$VIDEO_ID"; fi
+      - name: Vídeo para conferência (artefato de 1 dia)
+        if: env.ACAO == 'conferir'
+        uses: actions/upload-artifact@v4
+        with: {name: "conferir-${{ env.VIDEO_ID }}", path: /tmp/conferir, retention-days: 1}
