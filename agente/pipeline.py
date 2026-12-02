@@ -530,6 +530,11 @@ def saldo():
         d["videos_mes"] = len(vs)
     except Exception:
         pass
+    try:  # o que não respondeu agora fica com o último valor lido
+        ant = (c.sb("GET", "clips_saldo", {"id": "eq.1", "select": "dados"}) or [{}])[0].get("dados") or {}
+        d = {**ant, **d}
+    except Exception:
+        pass
     c.sb("PATCH", "clips_saldo", {"id": "eq.1"}, {"dados": d, "atualizado_em": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())})
     print("saldo atualizado:", ", ".join(d.keys()))
 
