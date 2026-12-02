@@ -4,6 +4,9 @@ import json, os, subprocess, time
 from pathlib import Path
 import requests
 
+for _k in ("SUPABASE_URL", "SUPABASE_KEY", "ANTHROPIC_API_KEY", "APIYI_API_KEY", "ELEVENLABS_API_KEY", "CLIPS_GITHUB_TOKEN"):
+    if _k in os.environ:  # chave colada com quebra de linha ou espaço no fim
+        os.environ[_k] = os.environ[_k].strip()
 SB_URL = os.environ.get("SUPABASE_URL", "").rstrip("/")
 SB_KEY = os.environ.get("SUPABASE_KEY", "")
 H = {"apikey": SB_KEY, "Authorization": "Bearer " + SB_KEY}

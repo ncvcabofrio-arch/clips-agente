@@ -171,6 +171,11 @@ def estudio(vid, rot, fotos_dir, fotos, pasta):
     src = fotos_dir / fotos[e["foto"] - 1]["arquivo"]
     A = pasta / "A.png"; ia = pasta / "ia_A.png"; est = pasta / "est_A.jpg"
     recorte_png(src, A)
+    guardado = c.baixar_storage(f"v/{vid}/est_A.jpg")  # já pago numa tentativa anterior: não gasta de novo
+    if guardado:
+        est.write_bytes(guardado)
+        c.evento(vid, "estúdio: reaproveitado da tentativa anterior")
+        return est
     P = (f"Place {e.get('objeto_en', 'this exact product')}, unchanged, in a bright white photo studio presentation set: seamless white backdrop, matte white surface, "
          "soft diffused studio lighting from above and the left, a soft natural contact shadow, subtle reflections, premium product presentation photography. "
          f"The product is {e.get('posicao_en', 'centered, seen from the same angle as the photo, filling about 85% of the frame width')}. "
@@ -197,6 +202,10 @@ def estudio(vid, rot, fotos_dir, fotos, pasta):
         c.evento(vid, f"estúdio: erro {str(ex)[:120]}")
     if not ok:  # quadro seguro: foto oficial centralizada em fundo branco
         compor(est, src, 0.55 if Image.open(src).height > Image.open(src).width * 1.4 else 0.40)
+    try:
+        c.subir(f"v/{vid}/est_A.jpg", est, "image/jpeg")
+    except Exception:
+        pass
     return est
 
 
