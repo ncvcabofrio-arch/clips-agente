@@ -487,6 +487,19 @@ def render(vid, rot, prod, ks):
 
 
 # ---------------------------------------------------------------- saldo e limpeza
+def checar_token():
+    """Diz só a forma do token do GitHub (nunca o valor) e se ele publica no clips-ml-imagens."""
+    t = os.environ.get("CLIPS_GITHUB_TOKEN", "")
+    print(f"token GitHub: {len(t)} caracteres, {len(t.splitlines())} linha(s), começa com github_pat_: {t.startswith('github_pat_')}, "
+          f"tem espaço: {' ' in t}, só ASCII: {t.isascii()}", flush=True)
+    try:
+        r = requests.get("https://api.github.com/repos/ncvcabofrio-arch/clips-ml-imagens", timeout=30,
+                         headers={"Authorization": "Bearer " + t, "Accept": "application/vnd.github+json"})
+        print("GitHub clips-ml-imagens:", r.status_code, (r.json().get("permissions") if r.ok else ""), flush=True)
+    except Exception as ex:
+        print("GitHub clips-ml-imagens: erro", type(ex).__name__, flush=True)
+
+
 def saldo():
     d = {}
     try:
@@ -526,6 +539,8 @@ def limpar():
 
 if __name__ == "__main__":
     acao = sys.argv[1]
+    if acao == "saldo":
+        checar_token()
     if acao in ("saldo", "limpar"):
         globals()[acao](); sys.exit(0)
     vid = int(sys.argv[2])
