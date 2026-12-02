@@ -14,6 +14,9 @@ on:
   schedule:
     - cron: "17 9 * * *"   # todo dia: saldo e descarte de vídeos antigos
 
+permissions:
+  contents: write
+
 concurrency:
   group: clips-${{ github.event.client_payload.video_id || github.event.inputs.video_id || github.event_name }}
   cancel-in-progress: false
@@ -52,7 +55,9 @@ jobs:
         run: |
           if [ "$ACAO" = "saldo" ] || [ "$ACAO" = "limpar" ]; then python3 pipeline.py saldo; python3 pipeline.py limpar;
           else python3 pipeline.py "$ACAO" "$VIDEO_ID"; fi
-      - name: Vídeo para conferência (artefato de 1 dia)
+      - name: Vídeo para conferência (ramo temporário, o Claude baixa e apaga)
         if: env.ACAO == 'conferir'
-        uses: actions/upload-artifact@v4
-        with: {name: "conferir-${{ env.VIDEO_ID }}", path: /tmp/conferir, retention-days: 1}
+        env: {GH_TOKEN: "${{ github.token }}"}
+        run: |
+          cd /tmp/conferir && git init -q -b conferir && git add . && git -c user.name=agente -c user.email=agente@clips commit -qm "conferir $VIDEO_ID"
+          git push -q -f "https://x-access-token:${GH_TOKEN}@github.com/${{ github.repository }}.git" conferir:conferir-$VIDEO_ID
