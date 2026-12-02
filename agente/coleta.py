@@ -38,20 +38,24 @@ def token_ml():
 
 def ml_get(caminho, tok, params=None):
     h = {"Authorization": "Bearer " + tok} if tok else {}
+    st = []
     for _ in range(3):
         r = requests.get(ML + caminho, params=params, headers=h, timeout=30)
         if r.status_code == 200:
             return r.json()
+        st.append(f"{r.status_code}{'+tok' if h else ''}:{(r.text or '')[:80]!r}")
         if r.status_code in (401, 403) and h:
             h = {}
             continue
         time.sleep(2)
+    print(f"ML {caminho.split('/')[1]} falhou: {' | '.join(st)}", flush=True)
     return None
 
 
 def anuncio(url):
     iid = item_id(url)
     tok = token_ml()
+    print("token ML:", "sim" if tok else "não", flush=True)
     it = ml_get(f"/items/{iid}", tok) or {}
     desc = (ml_get(f"/items/{iid}/description", tok) or {}).get("plain_text", "")
     perg = ml_get("/questions/search", tok, {"item": iid, "limit": 50, "sort_fields": "date_created", "sort_types": "DESC"}) or {}
