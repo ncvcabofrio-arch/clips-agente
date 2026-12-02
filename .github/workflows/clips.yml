@@ -55,6 +55,11 @@ jobs:
         run: |
           if [ "$ACAO" = "saldo" ] || [ "$ACAO" = "limpar" ]; then python3 pipeline.py saldo; python3 pipeline.py limpar;
           else python3 pipeline.py "$ACAO" "$VIDEO_ID"; fi
+      - name: Apaga ramos de conferência antigos
+        if: env.ACAO != 'conferir'
+        env: {GH_TOKEN: "${{ github.token }}"}
+        run: |
+          for b in $(git ls-remote --heads origin 'conferir-*' | sed 's#.*refs/heads/##'); do git push -q origin --delete "$b" || true; done
       - name: Vídeo para conferência (ramo temporário, o Claude baixa e apaga)
         if: env.ACAO == 'conferir'
         env: {GH_TOKEN: "${{ github.token }}"}
