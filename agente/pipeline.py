@@ -24,6 +24,14 @@ def apiyi_h():
 
 
 # ---------------------------------------------------------------- analisar
+def titulo_ml(url):
+    try:
+        r = c.sb("GET", "anuncios_info", {"select": "titulo", "item_id": f"eq.{coleta.item_id(url)}", "limit": "1"}) or []
+        return r[0]["titulo"] if r else ""
+    except Exception:
+        return ""
+
+
 def analisar(vid):
     v = c.video(vid)
     c.atualizar(vid, status="analisando", etapa="lendo o anúncio", erro=None)
@@ -45,7 +53,7 @@ def analisar(vid):
         "anuncio_ml": {k: an[k] for k in ("titulo", "atributos", "descricao", "perguntas", "avaliacoes", "nota_media", "total_avaliacoes")},
         "fabricante_texto": fab["texto"],
         "observacao_do_rodrigo": v.get("obs") or "",
-        "irmaos": [{"link": i["ml_url"], "obs": i.get("obs")} for i in irmaos],
+        "irmaos": [{"titulo": titulo_ml(i["ml_url"]), "obs": i.get("obs")} for i in irmaos],
         "fotos": [f"{i + 1}: {f['w']}x{f['h']} ({'fabricante' if f['arquivo'].startswith('f') else 'anúncio ML'})" for i, f in enumerate(fotos)],
     }
     c.atualizar(vid, etapa="escrevendo o roteiro")

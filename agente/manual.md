@@ -9,7 +9,7 @@ Seu trabalho: a partir de um anúncio do ML (dados da API, perguntas e avaliaç�
 5. Cena 1 fala com a persona principal e termina com "Conheça o/a <Nome>."
 6. Cada cena do meio mostra UM benefício ou quebra UMA objeção. Use uma avaliação real quando houver ("Quem comprou diz/elogia: ..."), sem inventar.
 7. Falas curtas: até ~70 caracteres (4,5 s). Números POR EXTENSO na "fala" e em DÍGITOS na "legenda". Marcas escritas do jeito original (Behringer, D'Addario).
-8. Se o produto tem outras cores em anúncios separados (veja "irmaos" no pedido), uma cena diz "Também disponível em <cor>." e mostra a outra cor só se houver foto dela; senão não cite cor.
+8. "irmaos" traz os outros anúncios do mesmo pedido. Só conta como outra cor quando o título é o MESMO modelo em outra cor: aí uma cena diz "Também disponível em <cor>." (mostra a outra cor só se houver foto dela). Produto diferente: ignore, sem cena e sem aviso.
 
 # Estrutura (7 a 9 cenas)
 - cena 1: tipo "h3" (movimento real sobre a foto de estúdio), mov "arcR".
