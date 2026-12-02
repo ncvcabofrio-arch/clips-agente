@@ -16,10 +16,15 @@ def img_bloco(caminho_ou_pil, lado=1568, qualidade=85):
     return {"type": "image", "source": {"type": "base64", "media_type": "image/jpeg", "data": base64.b64encode(b.getvalue()).decode()}}
 
 
-def perguntar(vid, sistema, conteudo, max_tokens=8000, modelo=None, rotulo="claude"):
+def perguntar(vid, sistema, conteudo, max_tokens=8000, modelo=None, rotulo="claude", json_saida=False):
+    """json_saida=True: a resposta vem por uma ferramenta obrigatória, já como objeto (sem erro de aspas no JSON)."""
     modelo = modelo or c.CLAUDE_MODELO
     corpo = {"model": modelo, "max_tokens": max_tokens, "system": sistema,
              "messages": [{"role": "user", "content": conteudo}]}
+    if json_saida:
+        corpo["tools"] = [{"name": "entregar", "description": "Entrega a resposta final no formato JSON pedido nas instruções.",
+                           "input_schema": {"type": "object", "additionalProperties": True}}]
+        corpo["tool_choice"] = {"type": "tool", "name": "entregar"}
     h = {"x-api-key": os.environ["ANTHROPIC_API_KEY"], "anthropic-version": "2023-06-01", "content-type": "application/json"}
     for tentativa in range(4):
         r = requests.post(API, json=corpo, headers=h, timeout=600)
@@ -35,6 +40,11 @@ def perguntar(vid, sistema, conteudo, max_tokens=8000, modelo=None, rotulo="clau
         custo = ent * pin / 1e6 + u.get("output_tokens", 0) * pout / 1e6
         if vid:
             c.somar_custo(vid, "claude", custo)
+        if json_saida:
+            obj = next((b.get("input") for b in d.get("content", []) if b.get("type") == "tool_use"), None)
+            if not isinstance(obj, dict) or not obj:
+                raise RuntimeError(f"Claude não entregou o JSON (stop={d.get('stop_reason')})")
+            return obj, custo
         texto = "".join(b.get("text", "") for b in d.get("content", []) if b.get("type") == "text")
         return texto, custo
     raise RuntimeError("Claude indisponível depois de 4 tentativas")

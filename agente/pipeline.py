@@ -54,8 +54,7 @@ def analisar(vid):
                 {"type": "text", "text": "Folha com as fotos numeradas:"}, claude.img_bloco(folha, lado=1800)]
     for f in fotos[:12]:  # fotos individuais menores, para ler detalhes
         conteudo.append(claude.img_bloco(fotos_dir / f["arquivo"], lado=900, qualidade=80))
-    texto, _ = claude.perguntar(vid, manual, conteudo, max_tokens=8000)
-    rot = c.json_do_texto(texto)
+    rot, _ = claude.perguntar(vid, manual, conteudo, max_tokens=12000, json_saida=True)
     rot = validar(rot, len(fotos))
     rot["_fotos"] = fotos
     nh3 = sum(1 for x in rot["cenas"] if x["tipo"] == "h3")
@@ -301,9 +300,8 @@ def auditar_h3(vid, clipe, est, nome):
         c.run(["ffmpeg", "-v", "error", "-y", "-ss", t, "-i", clipe, "-frames:v", 1, "-vf", "scale=640:-1", f])
         if f.exists():
             blocos += [{"type": "text", "text": f"Quadro em {t}s:"}, claude.img_bloco(f, lado=800)]
-    texto, _ = claude.perguntar(vid, AUD, blocos, max_tokens=600)
     try:
-        j = c.json_do_texto(texto)
+        j, _ = claude.perguntar(vid, AUD, blocos, max_tokens=800, json_saida=True)
         return float(j.get("ok_ate", 0)), str(j.get("motivo", ""))[:200]
     except Exception:
         return 0.0, "auditoria sem resposta clara: cena trocada por movimento na foto"
