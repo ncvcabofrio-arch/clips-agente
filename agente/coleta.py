@@ -20,42 +20,49 @@ def item_id(url):
     raise ValueError("link do ML sem o código MLB do anúncio")
 
 
-def token_ml():
-    """Usa um access_token ainda válido guardado pelos robôs (não renova, para não girar o refresh)."""
+def tokens_ml(iid):
+    """access_tokens ainda válidos guardados pelos robôs (não renova, para não girar o refresh).
+    O ML só abre /items e /reviews para a conta dona do anúncio: a dona vem primeiro."""
     try:
-        rows = c.sb("GET", "contas", {"select": "access_token,access_expira_em", "access_token": "not.is.null"})
+        rows = c.sb("GET", "contas", {"select": "seller_id,access_token,access_expira_em", "access_token": "not.is.null"}) or []
     except Exception:
-        return None
+        return []
+    dono = None
+    try:
+        r = c.sb("GET", "anuncios_info", {"select": "seller_id", "item_id": f"eq.{iid}", "limit": "1"}) or []
+        dono = str(r[0]["seller_id"]) if r else None
+    except Exception:
+        pass
     agora = datetime.now(timezone.utc)
-    for r in rows or []:
+    ok = []
+    for r in rows:
         try:
             if datetime.fromisoformat(r["access_expira_em"].replace("Z", "+00:00")) > agora:
-                return r["access_token"]
+                ok.append((str(r.get("seller_id")) != dono, r["access_token"]))
         except Exception:
             pass
-    return None
+    return [t for _, t in sorted(ok, key=lambda x: x[0])]
 
 
-def ml_get(caminho, tok, params=None):
-    h = {"Authorization": "Bearer " + tok} if tok else {}
+def ml_get(caminho, toks, params=None):
     st = []
-    for _ in range(3):
-        r = requests.get(ML + caminho, params=params, headers=h, timeout=30)
-        if r.status_code == 200:
-            return r.json()
-        st.append(f"{r.status_code}{'+tok' if h else ''}:{(r.text or '')[:80]!r}")
-        if r.status_code in (401, 403) and h:
-            h = {}
-            continue
-        time.sleep(2)
-    print(f"ML {caminho.split('/')[1]} falhou: {' | '.join(st)}", flush=True)
+    for tok in list(toks) + [None]:
+        h = {"Authorization": "Bearer " + tok} if tok else {}
+        for _ in range(2):
+            r = requests.get(ML + caminho, params=params, headers=h, timeout=30)
+            if r.status_code == 200:
+                return r.json()
+            st.append(f"{r.status_code}{'+tok' if h else ''}")
+            if r.status_code in (401, 403, 404):
+                break
+            time.sleep(2)
+    print(f"ML {caminho.split('/')[1]} falhou: {' '.join(st)}", flush=True)
     return None
 
 
 def anuncio(url):
     iid = item_id(url)
-    tok = token_ml()
-    print("token ML:", "sim" if tok else "não", flush=True)
+    tok = tokens_ml(iid)
     it = ml_get(f"/items/{iid}", tok) or {}
     desc = (ml_get(f"/items/{iid}/description", tok) or {}).get("plain_text", "")
     perg = ml_get("/questions/search", tok, {"item": iid, "limit": 50, "sort_fields": "date_created", "sort_types": "DESC"}) or {}
