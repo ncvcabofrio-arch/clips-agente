@@ -502,6 +502,15 @@ def checar_token():
 
 def saldo():
     d = {}
+    tok = os.environ.get("APIYI_ACCESS_TOKEN", "")
+    if tok:  # token pessoal (nap_..., permissão Profile · Read): saldo da conta; 500.000 de quota = US$ 1
+        st = "?"
+        try:
+            r = requests.get(f"{APIYI}/api/user/self", headers={"Authorization": tok, "Accept": "application/json"}, timeout=30)
+            st = r.status_code
+            d["apiyi_saldo_usd"] = round(float((r.json().get("data") or {})["quota"]) / 500000, 2)
+        except Exception:
+            print("saldo APIYI: falhou, resposta", st, flush=True)
     try:
         ini = time.strftime("%Y-%m-01")
         r = requests.get(f"{APIYI}/v1/dashboard/billing/usage", params={"start_date": ini, "end_date": time.strftime("%Y-%m-%d", time.gmtime(time.time() + 86400))}, headers=apiyi_h(), timeout=30)

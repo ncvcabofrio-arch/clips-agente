@@ -29,6 +29,7 @@ jobs:
       SUPABASE_KEY: ${{ secrets.SUPABASE_KEY }}
       ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
       APIYI_API_KEY: ${{ secrets.APIYI_API_KEY }}
+      APIYI_ACCESS_TOKEN: ${{ secrets.APIYI_ACCESS_TOKEN }}
       ELEVENLABS_API_KEY: ${{ secrets.ELEVENLABS_API_KEY }}
       CLIPS_GITHUB_TOKEN: ${{ secrets.CLIPS_GITHUB_TOKEN }}
     steps:

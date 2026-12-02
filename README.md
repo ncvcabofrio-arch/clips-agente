@@ -15,7 +15,7 @@ A equipe usa pela seção **Clips** do QG: cola o link do anúncio, aprova o rot
 
 ## Segredos (Settings → Secrets and variables → Actions)
 `ANTHROPIC_API_KEY`, `APIYI_API_KEY`, `ELEVENLABS_API_KEY`, `CLIPS_GITHUB_TOKEN` (escrita só no `clips-ml-imagens`),
-`SUPABASE_URL`, `SUPABASE_KEY`.
+`SUPABASE_URL`, `SUPABASE_KEY` e, para mostrar o saldo da APIYI, `APIYI_ACCESS_TOKEN` (token pessoal `nap_...` com Profile · Read).
 
 ## Repositório público
 Os logs das execuções são públicos: o agente só registra passos ("cena 3 aprovada"), nunca chave, cliente ou pedido.
