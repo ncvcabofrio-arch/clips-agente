@@ -13,6 +13,7 @@ UA = {"User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit
 
 
 def item_id(url):
+    URL_ATUAL[0] = url
     m = re.search(r"/p/(MLB\d{6,})", url)
     if m and not re.search(r"item_id(?:%3A|:)MLB|[?&]wid=MLB", url):  # página de catálogo sem anúncio escolhido
         return item_do_produto(m.group(1), "catalog_product_id")
@@ -24,6 +25,26 @@ def item_id(url):
     if m:  # página de produto (/up/MLBU...): acha o anúncio da loja com esse produto
         return item_do_produto("MLBU" + m.group(1), "user_product_id")
     raise ValueError("link do ML sem o código do anúncio (MLB ou MLBU)")
+
+
+URL_ATUAL = [""]
+
+
+def item_pelo_titulo(url):
+    """Reserva: as palavras do link (/guitarra-tagima-tg500-preto/up/...) contra os títulos dos anúncios ativos da loja."""
+    m = re.search(r"mercadoli[vb]re\.com\.br/([a-z0-9-]{8,})/(?:up|p)/", url)
+    if not m:
+        return None
+    palavras = [w for w in m.group(1).split("-") if len(w) > 1]
+    try:
+        rows = c.sb("GET", "anuncios_info", {"select": "item_id,titulo", "status": "eq.active",
+                                             "titulo": "ilike.*" + "*".join(palavras) + "*", "limit": "5"}) or []
+    except Exception:
+        rows = []
+    if rows:
+        print(f"anúncio achado pelo título do link ({len(rows)} candidato(s))", flush=True)
+        return rows[0]["item_id"]
+    return None
 
 
 def item_do_produto(up, campo):
@@ -38,14 +59,20 @@ def item_do_produto(up, campo):
             if datetime.fromisoformat(r["access_expira_em"].replace("Z", "+00:00")) <= agora:
                 continue
             h = {"Authorization": "Bearer " + r["access_token"]}
-            j = requests.get(f"{ML}/users/{r['seller_id']}/items/search", params={campo: up}, headers=h, timeout=30).json()
-            ids = j.get("results") or []
+            rr = requests.get(f"{ML}/users/{r['seller_id']}/items/search", params={campo: up}, headers=h, timeout=30)
+            ids = rr.json().get("results") or [] if rr.ok else []
+            if not rr.ok:
+                print(f"busca {campo} na conta {str(r['seller_id'])[-4:]}: {rr.status_code} {rr.text[:100]!r}", flush=True)
             if ids:
                 ativos = requests.get(f"{ML}/items", params={"ids": ",".join(ids[:20]), "attributes": "id,status"}, headers=h, timeout=30).json()
                 ok = [x["body"]["id"] for x in ativos if (x.get("body") or {}).get("status") == "active"]
                 return (ok or ids)[0]
-        except Exception:
+        except Exception as ex:
+            print("busca do produto: erro", type(ex).__name__, flush=True)
             continue
+    achado = item_pelo_titulo(URL_ATUAL[0])
+    if achado:
+        return achado
     raise ValueError(f"o produto {up} não tem anúncio nas contas da loja: cole o link do anúncio da Ponto Musical")
 
 
