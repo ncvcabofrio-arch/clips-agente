@@ -73,6 +73,13 @@ def baixar_storage(caminho_storage):
     return r.content if r.status_code == 200 else None
 
 
+def arquivos_do_video(vid):
+    """Todos os arquivos guardados do vídeo (pasta v/<id>/)."""
+    r = requests.post(f"{SB_URL}/storage/v1/object/list/{BUCKET}", json={"prefix": f"v/{vid}/", "limit": 1000},
+                      headers=H, timeout=60)
+    return [f"v/{vid}/{o['name']}" for o in (r.json() if r.ok else []) if o.get("id")]
+
+
 def apagar_storage(caminhos):
     if not caminhos:
         return

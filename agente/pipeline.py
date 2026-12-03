@@ -545,10 +545,21 @@ def limpar():
     lim60 = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - 60 * 86400))
     velhos = c.sb("GET", "clips_videos", {"select": "id,video_path,capa_path,folha_path", "pronto_em": f"lt.{lim15}", "video_path": "not.is.null"}) or []
     for x in velhos:
-        c.apagar_storage([p for p in (x["video_path"], x["capa_path"], x["folha_path"], f"v/{x['id']}/fotos.jpg") if p])
+        c.apagar_storage(c.arquivos_do_video(x["id"]))
         c.atualizar(x["id"], video_path=None, capa_path=None, folha_path=None)
-    c.sb("DELETE", "clips_videos", {"criado_em": f"lt.{lim60}"})
+    for x in c.sb("GET", "clips_videos", {"select": "id", "criado_em": f"lt.{lim60}"}) or []:
+        apagar(x["id"])
     print(f"limpeza: {len(velhos)} vídeos descartados")
+
+
+def apagar(vid):
+    """Apaga de vez: arquivos guardados, passo a passo e o registro."""
+    arqs = c.arquivos_do_video(vid)
+    if arqs:
+        c.apagar_storage(arqs)
+    c.sb("DELETE", "clips_eventos", {"video_id": f"eq.{vid}"})
+    c.sb("DELETE", "clips_videos", {"id": f"eq.{vid}"})
+    print(f"vídeo {vid} apagado ({len(arqs)} arquivos)", flush=True)
 
 
 if __name__ == "__main__":
@@ -565,6 +576,8 @@ if __name__ == "__main__":
         globals()[acao](); sys.exit(0)
     vid = int(sys.argv[2])
     try:
+        if acao == "apagar":
+            apagar(vid); sys.exit(0)
         {"analisar": analisar, "produzir": produzir}[acao](vid)
     except Exception as e:
         traceback.print_exc()
