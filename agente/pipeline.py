@@ -312,10 +312,14 @@ def narrar(vid, texto, destino):
     if b:
         destino.write_bytes(b); return
     voz, modelo = voz_eleven()
-    r = requests.post(f"https://api.elevenlabs.io/v1/text-to-speech/{voz}", params={"output_format": "mp3_44100_128"},
-                      headers={"xi-api-key": os.environ["ELEVENLABS_API_KEY"]}, timeout=120,
-                      json={"text": texto, "model_id": modelo, "language_code": "pt",
-                            "voice_settings": {"stability": 0.5, "similarity_boost": 0.75}})
+    for tentativa in range(10):  # vários vídeos narrando ao mesmo tempo passam do limite de pedidos simultâneos (429)
+        r = requests.post(f"https://api.elevenlabs.io/v1/text-to-speech/{voz}", params={"output_format": "mp3_44100_128"},
+                          headers={"xi-api-key": os.environ["ELEVENLABS_API_KEY"]}, timeout=120,
+                          json={"text": texto, "model_id": modelo, "language_code": "pt",
+                                "voice_settings": {"stability": 0.5, "similarity_boost": 0.75}})
+        if r.status_code != 429:
+            break
+        time.sleep(8 + random.random() * 25)
     if r.status_code != 200:
         raise RuntimeError(f"ElevenLabs {r.status_code}: {r.text[:200]}")
     destino.write_bytes(r.content)
@@ -396,11 +400,21 @@ def produzir(vid):
     c.atualizar(vid, etapa="publicando o quadro para o H3")
     url = hospedar(vid, slug, est)
     cenas = rot["cenas"]; ks = [f"cena{i + 1}" for i in range(len(cenas))]
-    tasks = {}
+    # cenas H3 já pagas numa tentativa anterior: reaproveita o vídeo guardado ou a tarefa, sem pagar de novo
+    antigas = c.video(vid).get("h3_tarefas") or {}
+    tasks, guardadas, novas = {}, {}, 0
     for k, x in zip(ks, cenas):
-        if x["tipo"] == "h3":
-            tasks[k] = enviar_h3(vid, rot, x, url)
-    c.evento(vid, f"{len(tasks)} cenas enviadas ao H3")
+        if x["tipo"] != "h3":
+            continue
+        b = c.baixar_storage(f"v/{vid}/{k}_h3orig.mp4")
+        if b:
+            guardadas[k] = b
+        elif antigas.get(k):
+            tasks[k] = antigas[k]
+        else:
+            tasks[k] = enviar_h3(vid, rot, x, url); novas += 1
+            c.atualizar(vid, h3_tarefas={**antigas, **tasks})
+    c.evento(vid, f"H3: {novas} cenas enviadas, {len(tasks) + len(guardadas) - novas} reaproveitadas")
     # 2) narração e durações
     c.atualizar(vid, etapa="narração")
     narr, cfg_cenas = {}, {}
@@ -430,10 +444,19 @@ def produzir(vid):
     # 4) H3: baixar, auditar e aproveitar só o trecho fiel
     c.atualizar(vid, etapa="conferindo as cenas do H3")
     aud = {}
-    for k, tid in tasks.items():
+    for k in [k for k in ks if k in tasks or k in guardadas]:
         orig = prod / "saida" / f"{k}_h3orig.mp4"
         D = cfg_cenas[k]["duracao"]
-        if esperar_h3(tid, orig):
+        ok = False
+        if k in guardadas:
+            orig.parent.mkdir(parents=True, exist_ok=True); orig.write_bytes(guardadas[k]); ok = True
+        elif esperar_h3(tasks[k], orig):
+            ok = True
+            try:
+                c.subir(f"v/{vid}/{k}_h3orig.mp4", orig, "video/mp4")
+            except Exception:
+                pass
+        if ok:
             T, motivo = auditar_h3(vid, orig, est, nome)
         else:
             T, motivo = 0.0, "o H3 não entregou a cena"
