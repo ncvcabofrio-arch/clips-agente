@@ -37,8 +37,9 @@ def item_pelo_titulo(url):
         return None
     palavras = [w for w in m.group(1).split("-") if len(w) > 1]
     try:
-        rows = c.sb("GET", "anuncios_info", {"select": "item_id,titulo", "status": "eq.active",
-                                             "titulo": "ilike.*" + "*".join(palavras) + "*", "limit": "5"}) or []
+        rows = c.sb("GET", "anuncios_info", {"select": "item_id,titulo,status", "status": "in.(active,paused)",
+                                             "titulo": "ilike.*" + "*".join(palavras) + "*", "limit": "10"}) or []
+        rows.sort(key=lambda x: x.get("status") != "active")  # ativo primeiro; pausado também serve (o vídeo é do produto)
     except Exception:
         rows = []
     if rows:

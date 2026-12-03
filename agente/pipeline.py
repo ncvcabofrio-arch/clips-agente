@@ -5,7 +5,8 @@
     python3 pipeline.py saldo                 -> atualiza o saldo das APIs mostrado no painel
     python3 pipeline.py limpar                -> descarta vídeos e registros antigos
 """
-import base64, hashlib, json, os, re, shutil, subprocess, sys, time, traceback
+import base64
+import random, hashlib, json, os, re, shutil, subprocess, sys, time, traceback
 from pathlib import Path
 import requests
 from PIL import Image, ImageChops, ImageDraw
@@ -62,8 +63,24 @@ def analisar(vid):
                 {"type": "text", "text": "Folha com as fotos numeradas:"}, claude.img_bloco(folha, lado=1800)]
     for f in fotos[:12]:  # fotos individuais menores, para ler detalhes
         conteudo.append(claude.img_bloco(fotos_dir / f["arquivo"], lado=900, qualidade=80))
-    rot, _ = claude.perguntar(vid, manual, conteudo, max_tokens=12000, json_saida=True)
-    rot = validar(rot, len(fotos))
+    for tentativa in range(2):  # às vezes o JSON vem embrulhado ou sem as cenas: tenta de novo uma vez
+        rot, _ = claude.perguntar(vid, manual, conteudo, max_tokens=12000, json_saida=True)
+        if not rot.get("cenas"):
+            dentro = [v for v in rot.values() if isinstance(v, dict) and v.get("cenas")]
+            if dentro:
+                rot = dentro[0]
+            elif isinstance(rot.get("cenas"), str):
+                try:
+                    rot["cenas"] = json.loads(rot["cenas"])
+                except Exception:
+                    pass
+        try:
+            rot = validar(rot, len(fotos))
+            break
+        except RuntimeError as ex:
+            if tentativa:
+                raise
+            c.evento(vid, f"roteiro veio incompleto ({ex}): pedindo de novo")
     rot["_fotos"] = fotos
     nh3 = sum(1 for x in rot["cenas"] if x["tipo"] == "h3")
     v2 = c.video(vid)
@@ -214,16 +231,20 @@ def hospedar(vid, slug, est):
     repo = "ncvcabofrio-arch/clips-ml-imagens"
     destino = f"agente/{slug}-{vid}-{int(time.time())}/est_A.jpg"
     h = {"Authorization": "Bearer " + os.environ["CLIPS_GITHUB_TOKEN"], "Accept": "application/vnd.github+json"}
-    r = requests.put(f"https://api.github.com/repos/{repo}/contents/{destino}", headers=h, timeout=60,
-                     json={"message": f"quadro {slug}", "content": base64.b64encode(est.read_bytes()).decode()})
-    if r.status_code >= 300:
-        raise RuntimeError(f"GitHub Pages: {r.status_code} {r.text[:150]}")
+    corpo = {"message": f"quadro {slug}", "content": base64.b64encode(est.read_bytes()).decode()}
+    for tentativa in range(8):  # vários vídeos ao mesmo tempo disputam o mesmo ramo (409): espera e tenta de novo
+        r = requests.put(f"https://api.github.com/repos/{repo}/contents/{destino}", headers=h, timeout=60, json=corpo)
+        if r.status_code < 300:
+            break
+        if r.status_code not in (409, 422, 500, 502, 503) or tentativa == 7:
+            raise RuntimeError(f"GitHub Pages: {r.status_code} {r.text[:150]}")
+        time.sleep(5 + random.random() * 20)
     url = f"https://ncvcabofrio-arch.github.io/clips-ml-imagens/{destino}"
-    for _ in range(60):
+    for _ in range(120):
         if requests.head(url, timeout=20).status_code == 200:
             return url
         time.sleep(10)
-    raise RuntimeError("o quadro não ficou no ar no GitHub Pages em 10 min")
+    raise RuntimeError("o quadro não ficou no ar no GitHub Pages em 20 min")
 
 
 MOV = {"arcR": "Very slow smooth camera arc a little to the right around the product, keeping the same distance; soft studio light gently sweeps across it.",
