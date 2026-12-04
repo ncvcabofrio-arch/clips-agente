@@ -1,5 +1,5 @@
 """Coleta do anúncio no Mercado Livre (API) e da página do fabricante, e download das fotos."""
-import html, io, re, time
+import html, io, re, time, unicodedata
 from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import urljoin
@@ -30,21 +30,36 @@ def item_id(url):
 URL_ATUAL = [""]
 
 
+def _norm(t):
+    t = unicodedata.normalize("NFKD", t.lower()).encode("ascii", "ignore").decode()
+    return re.sub(r"[^a-z0-9]+", "", t)
+
+
 def item_pelo_titulo(url):
-    """Reserva: as palavras do link (/guitarra-tagima-tg500-preto/up/...) contra os títulos dos anúncios ativos da loja."""
+    """Reserva: as palavras do link (/mesa-de-som-behringer-xair-xr16/up/...) contra os títulos dos anúncios da loja.
+    O link perde acento e pontuação (X-air → xair, 127/220v → 127220v), então compara sem eles."""
     m = re.search(r"mercadoli[vb]re\.com\.br/([a-z0-9-]{8,})/(?:up|p)/", url)
     if not m:
         return None
     palavras = [w for w in m.group(1).split("-") if len(w) > 1]
-    try:
-        rows = c.sb("GET", "anuncios_info", {"select": "item_id,titulo,status", "status": "in.(active,paused)",
-                                             "titulo": "ilike.*" + "*".join(palavras) + "*", "limit": "10"}) or []
-        rows.sort(key=lambda x: x.get("status") != "active")  # ativo primeiro; pausado também serve (o vídeo é do produto)
-    except Exception:
-        rows = []
-    if rows:
-        print(f"anúncio achado pelo título do link ({len(rows)} candidato(s))", flush=True)
-        return rows[0]["item_id"]
+    chaves = sorted([w for w in palavras if re.search(r"\d", w) and re.search(r"[a-z]", w)], key=len, reverse=True) or \
+        sorted(palavras, key=len, reverse=True)
+    rows = []
+    for k in chaves[:3]:  # o modelo (xr16, le50c, dxt12) acha os candidatos
+        try:
+            rows += c.sb("GET", "anuncios_info", {"select": "item_id,titulo,status", "status": "in.(active,paused)",
+                                                  "titulo": f"ilike.*{k}*", "limit": "50"}) or []
+        except Exception:
+            pass
+    melhor, nota = None, 0.0
+    for r in rows:
+        t = _norm(r["titulo"])
+        n = sum(1 for w in palavras if _norm(w) in t) / len(palavras) + (0.01 if r.get("status") == "active" else 0)
+        if n > nota:
+            melhor, nota = r, n
+    if melhor and nota >= 0.6:
+        print(f"anúncio achado pelo título do link ({nota:.0%} das palavras)", flush=True)
+        return melhor["item_id"]
     return None
 
 
@@ -65,8 +80,13 @@ def item_do_produto(up, campo):
             if not rr.ok:
                 print(f"busca {campo} na conta {str(r['seller_id'])[-4:]}: {rr.status_code} {rr.text[:100]!r}", flush=True)
             if ids:
-                ativos = requests.get(f"{ML}/items", params={"ids": ",".join(ids[:20]), "attributes": "id,status"}, headers=h, timeout=30).json()
-                ok = [x["body"]["id"] for x in ativos if (x.get("body") or {}).get("status") == "active"]
+                ok = []
+                try:  # prefere o ativo; se a consulta de status falhar, serve o primeiro
+                    ativos = requests.get(f"{ML}/items", params={"ids": ",".join(ids[:20]), "attributes": "id,status"}, headers=h, timeout=30).json()
+                    if isinstance(ativos, list):
+                        ok = [x["body"]["id"] for x in ativos if isinstance(x, dict) and (x.get("body") or {}).get("status") == "active"]
+                except Exception:
+                    pass
                 return (ok or ids)[0]
         except Exception as ex:
             print("busca do produto: erro", type(ex).__name__, flush=True)
