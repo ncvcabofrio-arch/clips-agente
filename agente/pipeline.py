@@ -267,16 +267,40 @@ def enviar_h3(vid, rot, cena, url):
     return r.json()["task_id"]
 
 
+def _achar_mp4(o):
+    """O link do vídeo pronto, onde quer que a APIYI o coloque (content.url, video_url, lista...)."""
+    if isinstance(o, str):
+        return o if o.startswith("http") and (".mp4" in o or "video" in o) else None
+    if isinstance(o, dict):
+        for k in ("url", "video_url", "file_url", "download_url"):
+            if isinstance(o.get(k), str) and o[k].startswith("http"):
+                return o[k]
+        o = list(o.values())
+    if isinstance(o, list):
+        for x in o:
+            u = _achar_mp4(x)
+            if u:
+                return u
+    return None
+
+
 def esperar_h3(task_id, destino, limite_min=25):
-    t0 = time.time()
+    t0 = time.time(); sem_link = 0
     while time.time() - t0 < limite_min * 60:
         r = requests.get(f"{APIYI}/hailuo/v2/query/video_generation/{task_id}", headers=apiyi_h(), timeout=60)
         if r.status_code == 200:
             t = r.json().get("task", {})
             if t.get("status") == "succeeded":
-                d = requests.get(t["content"]["url"], timeout=300)
-                destino.write_bytes(d.content)
-                return True
+                url = _achar_mp4(t)
+                if url:
+                    d = requests.get(url, timeout=300)
+                    if d.ok and len(d.content) > 10000:
+                        destino.write_bytes(d.content)
+                        return True
+                sem_link += 1
+                if sem_link >= 8:  # "pronto" mas sem vídeo: a cena vira movimento sobre a foto, sem novo gasto
+                    print(f"H3 {task_id}: concluído sem link do vídeo; campos: {list((t.get('content') or {}) if isinstance(t.get('content'), dict) else [])}", flush=True)
+                    return False
             if t.get("status") == "failed":
                 return False
         time.sleep(15)
@@ -450,8 +474,12 @@ def produzir(vid):
         ok = False
         if k in guardadas:
             orig.parent.mkdir(parents=True, exist_ok=True); orig.write_bytes(guardadas[k]); ok = True
-        elif esperar_h3(tasks[k], orig):
-            ok = True
+        else:
+            try:  # um problema numa cena do H3 não derruba o vídeo: ela vira movimento sobre a foto
+                ok = esperar_h3(tasks[k], orig)
+            except Exception as ex:
+                c.evento(vid, f"{k}: H3 com problema ({type(ex).__name__}), uso a foto com movimento")
+        if ok and k not in guardadas:
             try:
                 c.subir(f"v/{vid}/{k}_h3orig.mp4", orig, "video/mp4")
             except Exception:
