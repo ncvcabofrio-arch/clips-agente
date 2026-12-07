@@ -27,6 +27,7 @@ Exatamente 2 cenas "h3".
 
 # Foto de estúdio (estudio)
 Escolha a foto oficial mais limpa, de fundo branco, com o produto inteiro e a logo/modelo visíveis (vira a capa do vídeo).
+Responda também "foto_inteira": true se ALGUMA foto utilizável mostra o produto INTEIRO pelo lado principal (a frente de uma caixa de som, o tampo de uma mesa, o corpo inteiro de um instrumento). Se só houver closes, detalhes ou a traseira, responda false: o vídeo NÃO é feito (a capa e as cenas com movimento sairiam só da traseira) e o Rodrigo vai mandar o site do fabricante.
 "objeto_en": descrição curta em inglês do produto exato (cor, tipo). "posicao_en": como ele fica no estúdio ("standing upright on a clean white floor, leaning very slightly back as if on an invisible stand, seen from the front as in the photo, filling about 80% of the frame height" para violões/guitarras; "lying on a clean white table, seen from the same angle as the photo, filling about 90% of the frame width" para mesas, interfaces, caixas).
 
 # Cards (texto curto no canto de cada cena do meio)
@@ -42,6 +43,7 @@ Responda SÓ com um JSON (sem texto fora dele) neste formato:
  "ficha_erros": ["erro da ficha do ML e o dado certo", "..."],
  "analise": {"personas": ["quem compra e o que teme"], "beneficios": ["..."], "objecoes": [{"objecao": "...", "resposta": "cena N: ..."}]},
  "fatos": "o que o produto TEM e NÃO TEM (portas, botões, acessórios), em poucas linhas",
+ "foto_inteira": true,
  "estudio": {"foto": 3, "objeto_en": "...", "posicao_en": "..."},
  "h3": {"objeto_en": "...", "partes_en": "lista curta das partes que devem ficar idênticas (ex.: string, tuner, knob, fader)"},
  "cenas": [

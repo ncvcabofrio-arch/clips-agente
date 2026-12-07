@@ -33,15 +33,24 @@ def titulo_ml(url):
         return ""
 
 
+class SemFotoInteira(Exception):
+    pass
+
+
 def analisar(vid):
     v = c.video(vid)
-    c.atualizar(vid, status="analisando", etapa="lendo o anúncio", erro=None)
+    c.atualizar(vid, status="analisando", etapa="lendo o anúncio", erro=None, nome=None, roteiro=None, previsto_usd=None)
     pasta = TRAB / str(vid)
     shutil.rmtree(pasta, ignore_errors=True)
     fotos_dir = pasta / "fotos"
     an = coleta.anuncio(v["ml_url"])
     c.evento(vid, f"anúncio {an['id']}: {len(an['perguntas'])} perguntas, {len(an['avaliacoes'])} avaliações")
-    fab = coleta.fabricante(v.get("fab_url"))
+    fab_url = v.get("fab_url")
+    link_obs = re.search(r"https?://\S+", v.get("obs") or "")
+    if link_obs:  # o Rodrigo pode colar o site do fabricante no "Refazer roteiro"
+        fab_url = link_obs.group(0).rstrip(").,")
+        c.atualizar(vid, fab_url=fab_url)
+    fab = coleta.fabricante(fab_url)
     c.atualizar(vid, etapa="baixando as fotos")
     fotos = coleta.baixar_fotos(fab["fotos"], fotos_dir, "f", limite=12) + coleta.baixar_fotos(an["fotos"], fotos_dir, "m", limite=10)
     if not fotos:
@@ -77,6 +86,9 @@ def analisar(vid):
         try:
             rot = validar(rot, len(fotos))
             break
+        except SemFotoInteira:
+            raise RuntimeError("nenhuma foto mostra o produto inteiro (só detalhes ou a traseira). Cole o link da página do "
+                               "produto no site da marca no campo do Refazer roteiro e clique em Refazer roteiro.")
         except RuntimeError as ex:
             if tentativa:
                 raise
@@ -91,6 +103,8 @@ def analisar(vid):
 
 
 def validar(r, nfotos):
+    if r.get("foto_inteira") is False:
+        raise SemFotoInteira()
     cenas = r.get("cenas") or []
     if not (6 <= len(cenas) <= 10):
         raise RuntimeError(f"roteiro com {len(cenas)} cenas (esperado 7 a 9)")

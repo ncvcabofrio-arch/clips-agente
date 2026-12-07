@@ -137,6 +137,26 @@ def ml_get(caminho, toks, params=None):
     return None
 
 
+def outros_anuncios(iid, titulo, maximo=4):
+    """Outros anúncios ativos/pausados da loja com o mesmo modelo no título (ex.: dxt12, xr16)."""
+    chaves = sorted({w for w in re.findall(r"[a-z0-9]+", _norm_espaco(titulo)) if re.search(r"\d", w) and re.search(r"[a-z]", w) and len(w) >= 3
+              and not re.fullmatch(r"\d+(w|v|vm|mm|cm|m|pol|hz|khz|db|ch|x)", w)},
+                    key=len, reverse=True)
+    if not chaves:
+        return []
+    try:
+        rows = c.sb("GET", "anuncios_info", {"select": "item_id,status", "status": "in.(active,paused)",
+                                             "titulo": f"ilike.*{chaves[0]}*", "item_id": f"neq.{iid}", "limit": "20"}) or []
+    except Exception:
+        return []
+    rows.sort(key=lambda r: r.get("status") != "active")
+    return [r["item_id"] for r in rows[:maximo]]
+
+
+def _norm_espaco(t):
+    return unicodedata.normalize("NFKD", t.lower()).encode("ascii", "ignore").decode()
+
+
 def anuncio(url):
     iid = item_id(url)
     tok = tokens_ml(iid)
@@ -147,7 +167,15 @@ def anuncio(url):
     attrs = [f"{a.get('name')}: {a.get('value_name')}" for a in it.get("attributes", []) if a.get("value_name")]
     perguntas = [{"p": q.get("text", ""), "r": (q.get("answer") or {}).get("text", "")} for q in perg.get("questions", [])][:40]
     aval = [{"nota": x.get("rate"), "texto": (x.get("content") or "")[:400]} for x in rev.get("reviews", [])][:50]
-    fotos = [f"https://http2.mlstatic.com/D_NQ_NP_2X_{p['id']}-F.webp" for p in it.get("pictures", []) if p.get("id")]
+    ids = [p["id"] for p in it.get("pictures", []) if p.get("id")]
+    if len(ids) < 6:  # poucas fotos: junta as de outros anúncios da loja do mesmo modelo
+        for outro in outros_anuncios(iid, it.get("title", "")):
+            for p in (ml_get(f"/items/{outro}", tok) or {}).get("pictures", []):
+                if p.get("id") and p["id"] not in ids:
+                    ids.append(p["id"])
+            if len(ids) >= 12:
+                break
+    fotos = [f"https://http2.mlstatic.com/D_NQ_NP_2X_{i}-F.webp" for i in ids]
     return {"id": iid, "titulo": it.get("title", ""), "atributos": attrs, "descricao": desc[:6000],
             "perguntas": perguntas, "avaliacoes": aval,
             "nota_media": (rev.get("rating_average") if rev else None), "total_avaliacoes": (rev.get("paging") or {}).get("total"),
