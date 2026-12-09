@@ -185,6 +185,12 @@ def anuncio(url):
 def fabricante(url):
     if not url:
         return {"texto": "", "fotos": []}
+    if re.search(r"mercadoli[vb]re\.com\.br|MLBU?-?\d", url):  # colaram outro anúncio do ML no lugar do site da marca
+        try:
+            o = anuncio(url)
+            return {"texto": (o.get("descricao") or "")[:8000], "fotos": o.get("fotos", [])}
+        except Exception:
+            return {"texto": "", "fotos": []}
     try:
         r = requests.get(url, headers=UA, timeout=30)
         h = r.text
@@ -222,7 +228,8 @@ def baixar_fotos(urls, pasta: Path, prefixo, limite=14, minimo=600):
             if r.status_code != 200 or len(r.content) < 8000:
                 continue
             im = Image.open(io.BytesIO(r.content))
-            if min(im.size) < minimo:
+            # produto comprido (rack 1U, teclado, piano) tem foto larga e baixa: vale o lado MAIOR
+            if max(im.size) < minimo or min(im.size) < 120:
                 continue
             if im.mode in ("RGBA", "LA", "P"):
                 im = im.convert("RGBA")
